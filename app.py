@@ -18,11 +18,140 @@ from database import (
     deduplicate_films,
     delete_expired_films,
 )
+
 st.set_page_config(page_title="FilmRadar", page_icon="🎬", layout="wide")
 init_db()
 
-st.title("🎬 FilmRadar")
-st.caption("Dein persönlicher Überblick über sehenswerte Filme, die bald aus Streaming-Katalogen verschwinden.")
+st.markdown(
+    """
+    <style>
+    .block-container {
+        padding-top: 1.6rem;
+        padding-bottom: 3rem;
+        max-width: 1280px;
+    }
+
+    /* Kino-Hero-Banner */
+    .cinema-hero {
+        background: linear-gradient(135deg, #1E1B4B 0%, #111827 55%, #3B0764 100%);
+        border: 1px solid rgba(245, 158, 11, 0.28);
+        border-radius: 18px;
+        padding: 1.5rem 2rem;
+        margin-bottom: 1.25rem;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+    .cinema-hero h1 {
+        margin: 0;
+        font-size: 2.05rem;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        color: #FFFFFF;
+    }
+    .cinema-hero p {
+        margin: 0.35rem 0 0 0;
+        color: #CBD5E1;
+        font-size: 0.96rem;
+    }
+
+    /* Abend-Spotlight-Karte */
+    .spotlight-card {
+        background: linear-gradient(135deg, #1E1B4B 0%, #131826 60%, #31102F 100%);
+        border: 1px solid rgba(245, 158, 11, 0.38);
+        border-radius: 16px;
+        padding: 1.2rem 1.5rem;
+        margin: 0.9rem 0 1.4rem 0;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    }
+    .spotlight-title {
+        font-size: 1.2rem;
+        font-weight: 800;
+        color: #FFFFFF;
+        margin: 0.35rem 0 0.25rem 0;
+    }
+    .spotlight-sub {
+        color: #CBD5E1;
+        font-size: 0.9rem;
+    }
+
+    /* Badges & Pills */
+    .spotlight-tag {
+        display: inline-block;
+        background: rgba(245, 158, 11, 0.18);
+        color: #FBBF24;
+        border: 1px solid rgba(245, 158, 11, 0.42);
+        padding: 0.16rem 0.65rem;
+        border-radius: 999px;
+        font-size: 0.75rem;
+        font-weight: 700;
+    }
+    .rating-pill {
+        display: inline-block;
+        background: rgba(245, 158, 11, 0.16);
+        color: #FBBF24;
+        border: 1px solid rgba(245, 158, 11, 0.35);
+        padding: 0.16rem 0.58rem;
+        border-radius: 999px;
+        font-size: 0.76rem;
+        font-weight: 700;
+        margin-right: 0.35rem;
+    }
+    .stream-pill {
+        display: inline-block;
+        background: rgba(56, 189, 248, 0.15);
+        color: #38BDF8;
+        border: 1px solid rgba(56, 189, 248, 0.35);
+        padding: 0.16rem 0.58rem;
+        border-radius: 999px;
+        font-size: 0.76rem;
+        font-weight: 600;
+    }
+    .movie-meta {
+        color: #94A3B8;
+        font-size: 0.85rem;
+        line-height: 1.48;
+        margin: 0.45rem 0 0.7rem 0;
+    }
+
+    /* Metriken */
+    div[data-testid="stMetric"] {
+        background: #121722;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 14px;
+        padding: 0.8rem 1rem;
+    }
+
+    /* Filmkarten mit Hover-Effekt */
+    div[data-testid="stVerticalBlockBorderWrapper"] {
+        background: linear-gradient(180deg, #141A26 0%, #0E131D 100%);
+        border: 1px solid rgba(255, 255, 255, 0.08) !important;
+        border-radius: 16px !important;
+        padding: 0.35rem 0.45rem;
+        transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    div[data-testid="stVerticalBlockBorderWrapper"]:hover {
+        transform: translateY(-2px);
+        border-color: rgba(245, 158, 11, 0.5) !important;
+        box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+    }
+
+    .stButton > button, .stLinkButton > a {
+        border-radius: 10px !important;
+        font-weight: 600 !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+st.markdown(
+    """
+    <div class="cinema-hero">
+        <h1>🎬 FilmRadar</h1>
+        <p>Dein persönlicher Überblick über sehenswerte Filme, die bald aus Streaming-Katalogen verschwinden.</p>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 
 # OMDb-Verbindung testen
@@ -50,7 +179,7 @@ if st.sidebar.button("IMDb-Daten für alle Abgänge ergänzen"):
 
         films_to_enrich = df[
             (df["leaving_soon"] == 1) & (df["imdb_rating"].isna())
-            ]
+        ]
 
         updated_count = 0
         not_found = []
@@ -66,16 +195,12 @@ if st.sidebar.button("IMDb-Daten für alle Abgänge ergänzen"):
             else:
                 not_found.append(film["title"])
 
-            progress.progress((i + 1) / len(films_to_enrich))
+            progress.progress((i + 1) / max(len(films_to_enrich), 1))
 
-        st.sidebar.success(
-            f"{updated_count} Filme mit IMDb-Daten ergänzt."
-        )
+        st.sidebar.success(f"{updated_count} Filme mit IMDb-Daten ergänzt.")
 
         if not_found:
-            st.sidebar.warning(
-                "Nicht gefunden: " + ", ".join(not_found)
-            )
+            st.sidebar.warning("Nicht gefunden: " + ", ".join(not_found))
 
         st.rerun()
 
@@ -202,92 +327,52 @@ def style_days_left(val):
         return "background-color: rgba(81, 207, 102, 0.20); color: #69db7c;"
 
 
+def build_imdb_url(row):
+    imdb_id = row.get("imdb_id")
+    if pd.notna(imdb_id) and str(imdb_id).strip():
+        return f"https://www.imdb.com/title/{str(imdb_id).strip()}/"
+    return f"https://www.imdb.com/find/?q={quote_plus(str(row['title']))}"
+
+
+def build_trailer_url(row):
+    return f"https://www.youtube.com/results?search_query={quote_plus(str(row['title']) + ' Trailer')}"
+
+
 if df.empty:
     st.info("Noch keine Filme gespeichert. Lade die Demodaten oder füge deinen ersten Film hinzu.")
 else:
     today_ts = pd.Timestamp.today().normalize()
     df["days_left"] = (pd.to_datetime(df["expiry_date"], errors="coerce") - today_ts).dt.days
+
     def calculate_priority_score(dataframe: pd.DataFrame) -> pd.Series:
-        # 1. IMDb-Rating in 6 Stufen – stärker gewichtet (0 bis 55 Punkte)
         r = dataframe["imdb_rating"].fillna(0).clip(0, 10)
         rating_pts = pd.Series(0.0, index=dataframe.index)
 
-        rating_pts = np.where(
-            r < 5.0,
-            (r / 5.0) * 16.0,
-            rating_pts,
-        )
-        rating_pts = np.where(
-            (r >= 5.0) & (r < 6.0),
-            16.0 + ((r - 5.0) / 1.0) * 9.0,
-            rating_pts,
-        )
-        rating_pts = np.where(
-            (r >= 6.0) & (r < 7.0),
-            25.0 + ((r - 6.0) / 1.0) * 10.0,
-            rating_pts,
-        )
-        rating_pts = np.where(
-            (r >= 7.0) & (r < 7.5),
-            35.0 + ((r - 7.0) / 0.5) * 5.5,
-            rating_pts,
-        )
-        rating_pts = np.where(
-            (r >= 7.5) & (r < 8.0),
-            40.5 + ((r - 7.5) / 0.5) * 6.0,
-            rating_pts,
-        )
-        rating_pts = np.where(
-            r >= 8.0,
-            46.5 + ((r - 8.0) / 2.0).clip(0, 1) * 8.5,
-            rating_pts,
-        )
+        rating_pts = np.where(r < 5.0, (r / 5.0) * 16.0, rating_pts)
+        rating_pts = np.where((r >= 5.0) & (r < 6.0), 16.0 + ((r - 5.0) / 1.0) * 9.0, rating_pts)
+        rating_pts = np.where((r >= 6.0) & (r < 7.0), 25.0 + ((r - 6.0) / 1.0) * 10.0, rating_pts)
+        rating_pts = np.where((r >= 7.0) & (r < 7.5), 35.0 + ((r - 7.0) / 0.5) * 5.5, rating_pts)
+        rating_pts = np.where((r >= 7.5) & (r < 8.0), 40.5 + ((r - 7.5) / 0.5) * 6.0, rating_pts)
+        rating_pts = np.where(r >= 8.0, 46.5 + ((r - 8.0) / 2.0).clip(0, 1) * 8.5, rating_pts)
 
-        # 2. Dringlichkeit – bewusst etwas zurückgenommen, damit nicht nur Rot dominiert (0 bis 15 Punkte)
         days = dataframe["days_left"]
         urgency_pts = pd.Series(0.0, index=dataframe.index)
         urgency_pts = np.where((days >= 0) & (days <= 3), 15.0, urgency_pts)
         urgency_pts = np.where((days >= 4) & (days <= 7), 9.0, urgency_pts)
         urgency_pts = np.where((days >= 8) & (days <= 14), 5.0, urgency_pts)
         urgency_pts = np.where((days >= 15) & (days <= 30), 2.0, urgency_pts)
-        urgency_pts = np.where(
-            days.isna() & (dataframe["leaving_soon"].fillna(0) == 1),
-            3.0,
-            urgency_pts,
-        )
+        urgency_pts = np.where(days.isna() & (dataframe["leaving_soon"].fillna(0) == 1), 3.0, urgency_pts)
 
-        # 3. Beliebtheit nach IMDb-Stimmen – stärker gewichtet (0 bis 20 Punkte)
         votes = dataframe["imdb_votes"].fillna(0).clip(lower=0)
         popularity_pts = pd.Series(0.0, index=dataframe.index)
-        popularity_pts = np.where(
-            votes < 10_000,
-            (votes / 10_000) * 6.0,
-            popularity_pts,
-        )
-        popularity_pts = np.where(
-            (votes >= 10_000) & (votes < 50_000),
-            6.0 + ((votes - 10_000) / 40_000) * 4.5,
-            popularity_pts,
-        )
-        popularity_pts = np.where(
-            (votes >= 50_000) & (votes < 250_000),
-            10.5 + ((votes - 50_000) / 200_000) * 5.5,
-            popularity_pts,
-        )
-        popularity_pts = np.where(
-            votes >= 250_000,
-            16.0 + ((votes - 250_000) / 750_000).clip(0, 1) * 4.0,
-            popularity_pts,
-        )
+        popularity_pts = np.where(votes < 10_000, (votes / 10_000) * 6.0, popularity_pts)
+        popularity_pts = np.where((votes >= 10_000) & (votes < 50_000), 6.0 + ((votes - 10_000) / 40_000) * 4.5, popularity_pts)
+        popularity_pts = np.where((votes >= 50_000) & (votes < 250_000), 10.5 + ((votes - 50_000) / 200_000) * 5.5, popularity_pts)
+        popularity_pts = np.where(votes >= 250_000, 16.0 + ((votes - 250_000) / 750_000).clip(0, 1) * 4.0, popularity_pts)
 
-        # 4. Basis-Laufzeitkomfort + Filter-Bump (inkl. Genre/Suchbegriff) (max. +10 Punkte)
         runtime = dataframe["runtime"].fillna(0)
         base_runtime_pts = pd.Series(0.0, index=dataframe.index)
-        base_runtime_pts = np.where(
-            (runtime >= 80) & (runtime <= 125),
-            2.0,
-            base_runtime_pts,
-        )
+        base_runtime_pts = np.where((runtime >= 80) & (runtime <= 125), 2.0, base_runtime_pts)
         base_runtime_pts = np.where(runtime > 165, -2.0, base_runtime_pts)
 
         filter_bonus = pd.Series(0.0, index=dataframe.index)
@@ -312,13 +397,11 @@ else:
 
         context_pts = (base_runtime_pts + filter_bonus).clip(lower=-2.0, upper=10.0)
 
-        # Bereits abgelaufene Filme (days < 0) komplett nach hinten schieben
         is_expired = days.notna() & (days < 0)
         raw_total = (rating_pts + urgency_pts + popularity_pts + context_pts).clip(lower=0, upper=100)
         final_score = np.where(is_expired, 0.0, raw_total)
 
         return pd.Series(final_score, index=dataframe.index).round(1)
-
 
     df["priority_score"] = calculate_priority_score(df)
 
@@ -377,69 +460,114 @@ else:
         pick_rating = f" · ⭐ {top_pick['imdb_rating']:.1f} IMDb" if pd.notna(top_pick["imdb_rating"]) else ""
         pick_status = format_urgency_badge(top_pick["days_left"])
 
-        st.info(
-            f"🎬 **Heute Abend empfiehlt FilmRadar:** **{pick_title}{pick_year}** "
-            f"auf **{pick_platform}**{pick_runtime}{pick_rating} — **{pick_status}**"
+        st.markdown(
+            f"""
+            <div class="spotlight-card">
+                <span class="spotlight-tag">🍿 HEUTE ABEND EMPFOHLEN · {pick_status}</span>
+                <div class="spotlight-title">{pick_title}{pick_year}</div>
+                <div class="spotlight-sub">
+                    Auf <strong>{pick_platform}</strong>{pick_runtime}{pick_rating}
+                    · Prioritäts-Score: <strong>{top_pick['priority_score']:.1f}</strong>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
 
-    st.subheader("Deine Filmliste")
-    st.caption("Setze ein Häkchen in „Gesehen“, um einen Film direkt abzuhaken.")
+    head_left, head_right = st.columns([2, 1.4])
+    with head_left:
+        st.subheader("Deine Filmliste")
+        st.caption("Wechsle zwischen interaktiver Tabelle und Karten-Ansicht.")
+    with head_right:
+        view_mode = st.radio(
+            "Ansicht",
+            ["📋 Tabelle", "🎬 Karten"],
+            horizontal=True,
+            label_visibility="collapsed",
+        )
 
-    editor_df = view[[
-        "id", "watched", "title", "year", "platform", "genre",
-        "runtime", "imdb_rating", "imdb_votes", "expiry_date", "days_left", "leaving_soon"
-    ]].copy()
-    editor_df["watched"] = editor_df["watched"].astype(bool)
-    editor_df["leaving_soon"] = editor_df["leaving_soon"].astype(bool)
-    editor_df["status"] = editor_df["days_left"].apply(format_urgency_badge)
+    if view_mode == "📋 Tabelle":
+        editor_df = view[[
+            "id", "watched", "title", "year", "platform", "genre",
+            "runtime", "imdb_rating", "imdb_votes", "expiry_date", "days_left", "leaving_soon"
+        ]].copy()
+        editor_df["watched"] = editor_df["watched"].astype(bool)
+        editor_df["leaving_soon"] = editor_df["leaving_soon"].astype(bool)
+        editor_df["status"] = editor_df["days_left"].apply(format_urgency_badge)
+        editor_df["imdb_link"] = view.apply(build_imdb_url, axis=1)
+        editor_df["trailer_link"] = view.apply(build_trailer_url, axis=1)
 
+        edited = st.data_editor(
+            editor_df,
+            column_order=[
+                "watched", "status", "title", "year", "platform", "genre",
+                "runtime", "imdb_rating", "expiry_date", "imdb_link", "trailer_link", "leaving_soon"
+            ],
+            column_config={
+                "id": None,
+                "days_left": None,
+                "imdb_votes": None,
+                "watched": st.column_config.CheckboxColumn("Gesehen", default=False),
+                "status": st.column_config.TextColumn("Dringlichkeit", disabled=True),
+                "title": st.column_config.TextColumn("Film", disabled=True),
+                "year": st.column_config.NumberColumn("Jahr", format="%d", disabled=True),
+                "platform": st.column_config.TextColumn("Plattform", disabled=True),
+                "genre": st.column_config.TextColumn("Genre", disabled=True),
+                "runtime": st.column_config.NumberColumn("Min.", disabled=True),
+                "imdb_rating": st.column_config.NumberColumn("IMDb", format="%.1f", disabled=True),
+                "expiry_date": st.column_config.TextColumn("Ablaufdatum", disabled=True),
+                "imdb_link": st.column_config.LinkColumn("IMDb-Seite", display_text="IMDb ↗"),
+                "trailer_link": st.column_config.LinkColumn("Trailer", display_text="Trailer ↗"),
+                "leaving_soon": st.column_config.CheckboxColumn("Abgangshinweis", disabled=True),
+            },
+            use_container_width=True,
+            hide_index=True,
+            key="film_table_editor",
+        )
 
-    def build_imdb_url(row):
-        imdb_id = row.get("imdb_id")
-        if pd.notna(imdb_id) and str(imdb_id).strip():
-            return f"https://www.imdb.com/title/{str(imdb_id).strip()}/"
-        return f"https://www.imdb.com/find/?q={quote_plus(str(row['title']))}"
+        changed_rows = edited[edited["watched"] != editor_df["watched"]]
+        if not changed_rows.empty:
+            for _, row in changed_rows.iterrows():
+                update_watched(int(row["id"]), bool(row["watched"]))
+            st.rerun()
 
+    else:
+        if view.empty:
+            st.info("Keine Filme passen aktuell zu deinen Filtern.")
+        else:
+            cols = st.columns(3, gap="medium")
+            for idx, (_, row) in enumerate(view.reset_index(drop=True).iterrows()):
+                with cols[idx % 3]:
+                    with st.container(border=True):
+                        rating_txt = f"⭐ {row['imdb_rating']:.1f}" if pd.notna(row["imdb_rating"]) else "⭐ –"
+                        plat_txt = row["platform"] or "Streaming"
+                        year_txt = f" ({int(row['year'])})" if pd.notna(row["year"]) else ""
+                        rt_txt = f"{int(row['runtime'])} Min." if pd.notna(row["runtime"]) and row["runtime"] > 0 else "Laufzeit unbekannt"
+                        exp_txt = row["expiry_date"] if pd.notna(row["expiry_date"]) and str(row["expiry_date"]).strip() else "Kein Datum"
+                        status_txt = format_urgency_badge(row["days_left"])
 
-    editor_df["imdb_link"] = view.apply(build_imdb_url, axis=1)
-    editor_df["trailer_link"] = view.apply(
-        lambda r: f"https://www.youtube.com/results?search_query={quote_plus(str(r['title']) + ' Trailer')}",
-        axis=1,
-    )
+                        st.markdown(
+                            f"""
+                            <span class="rating-pill">{rating_txt}</span>
+                            <span class="stream-pill">{plat_txt}</span>
+                            <div class="spotlight-title">{row['title']}{year_txt}</div>
+                            <div class="movie-meta">
+                                {status_txt} · ⏳ {exp_txt}<br>
+                                🎭 {row['genre'] or 'Genre offen'} · 🕒 {rt_txt}<br>
+                                🔥 Score: <strong>{row['priority_score']:.1f}</strong>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
 
-    edited = st.data_editor(
-        editor_df,
-        column_order=[
-            "watched", "status", "title", "year", "platform", "genre",
-            "runtime", "imdb_rating", "expiry_date", "imdb_link", "trailer_link", "leaving_soon"
-        ],
-        column_config={
-            "id": None,
-            "days_left": None,
-            "imdb_votes": None,
-            "watched": st.column_config.CheckboxColumn("Gesehen", default=False),
-            "status": st.column_config.TextColumn("Dringlichkeit", disabled=True),
-            "title": st.column_config.TextColumn("Film", disabled=True),
-            "year": st.column_config.NumberColumn("Jahr", format="%d", disabled=True),
-            "platform": st.column_config.TextColumn("Plattform", disabled=True),
-            "genre": st.column_config.TextColumn("Genre", disabled=True),
-            "runtime": st.column_config.NumberColumn("Min.", disabled=True),
-            "imdb_rating": st.column_config.NumberColumn("IMDb", format="%.1f", disabled=True),
-            "expiry_date": st.column_config.TextColumn("Ablaufdatum", disabled=True),
-            "imdb_link": st.column_config.LinkColumn("IMDb-Seite", display_text="IMDb ↗"),
-            "trailer_link": st.column_config.LinkColumn("Trailer", display_text="Trailer ↗"),
-            "leaving_soon": st.column_config.CheckboxColumn("Abgangshinweis", disabled=True),
-        },
-        use_container_width=True,
-        hide_index=True,
-        key="film_table_editor",
-    )
-
-    changed_rows = edited[edited["watched"] != editor_df["watched"]]
-    if not changed_rows.empty:
-        for _, row in changed_rows.iterrows():
-            update_watched(int(row["id"]), bool(row["watched"]))
-        st.rerun()
+                        b1, b2, b3 = st.columns([1.2, 0.9, 0.9])
+                        is_watched = bool(row["watched"])
+                        btn_label = "✅ Gesehen" if is_watched else "👁️ Gesehen"
+                        if b1.button(btn_label, key=f"card_watch_{row['id']}", use_container_width=True):
+                            update_watched(int(row["id"]), not is_watched)
+                            st.rerun()
+                        b2.link_button("IMDb", build_imdb_url(row), use_container_width=True)
+                        b3.link_button("Trailer", build_trailer_url(row), use_container_width=True)
 
     st.subheader("Prioritäten")
     ranked = view.sort_values("priority_score", ascending=False).head(10)
@@ -478,6 +606,7 @@ else:
             )
         )
         st.dataframe(styled_ranked, use_container_width=True, hide_index=True)
+
 st.divider()
 left, right = st.columns([2, 1])
 
@@ -519,9 +648,9 @@ with right:
         st.write("Fügt drei klar gekennzeichnete Beispieldatensätze hinzu.")
         if st.button("Demo-Filme hinzufügen"):
             demos = [
-                {"title":"Beispiel-Thriller", "year":2020, "platform":"Prime Video", "country":"DE", "genre":"Thriller", "runtime":110, "imdb_rating":7.8, "imdb_votes":85000, "letterboxd_rating":None, "leaving_soon":True, "expiry_date":None, "source":"demo", "last_checked":date.today().isoformat(), "watched":False, "notes":"Fiktiver Beispieldatensatz"},
-                {"title":"Beispiel-Drama", "year":2018, "platform":"Netflix", "country":"DE", "genre":"Drama", "runtime":125, "imdb_rating":8.1, "imdb_votes":230000, "letterboxd_rating":None, "leaving_soon":True, "expiry_date":None, "source":"demo", "last_checked":date.today().isoformat(), "watched":False, "notes":"Fiktiver Beispieldatensatz"},
-                {"title":"Beispiel-Komödie", "year":1996, "platform":"Prime Video", "country":"DE", "genre":"Komödie", "runtime":117, "imdb_rating":7.2, "imdb_votes":42000, "letterboxd_rating":None, "leaving_soon":False, "expiry_date":None, "source":"demo", "last_checked":date.today().isoformat(), "watched":False, "notes":"Fiktiver Beispieldatensatz"}
+                {"title": "Beispiel-Thriller", "year": 2020, "platform": "Prime Video", "country": "DE", "genre": "Thriller", "runtime": 110, "imdb_rating": 7.8, "imdb_votes": 85000, "letterboxd_rating": None, "leaving_soon": True, "expiry_date": None, "source": "demo", "last_checked": date.today().isoformat(), "watched": False, "notes": "Fiktiver Beispieldatensatz"},
+                {"title": "Beispiel-Drama", "year": 2018, "platform": "Netflix", "country": "DE", "genre": "Drama", "runtime": 125, "imdb_rating": 8.1, "imdb_votes": 230000, "letterboxd_rating": None, "leaving_soon": True, "expiry_date": None, "source": "demo", "last_checked": date.today().isoformat(), "watched": False, "notes": "Fiktiver Beispieldatensatz"},
+                {"title": "Beispiel-Komödie", "year": 1996, "platform": "Prime Video", "country": "DE", "genre": "Komödie", "runtime": 117, "imdb_rating": 7.2, "imdb_votes": 42000, "letterboxd_rating": None, "leaving_soon": False, "expiry_date": None, "source": "demo", "last_checked": date.today().isoformat(), "watched": False, "notes": "Fiktiver Beispieldatensatz"}
             ]
             for film in demos:
                 add_film(film)
