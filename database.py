@@ -1,13 +1,13 @@
 from pathlib import Path
 import sqlite3
 import pandas as pd
-from datetime import date
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 
 def now_timestamp() -> str:
     """Gibt Datum und Uhrzeit im Format YYYY-MM-DD HH:MM zurück."""
     return datetime.now().strftime("%Y-%m-%d %H:%M")
+
 
 DB_PATH = Path(__file__).parent / "data" / "filmradar.db"
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -17,13 +17,17 @@ COLUMNS = [
     "imdb_rating", "imdb_votes", "letterboxd_rating",
     "leaving_soon", "expiry_date", "source", "last_checked",
     "watched", "notes",
-    "watchmode_id", "title_type", "season", "provider_id", "leaving_type", "motn_show_id", "motn_provider_id"
+    "watchmode_id", "title_type", "season", "provider_id", "leaving_type",
+    "motn_show_id", "motn_provider_id",
+    "available_elsewhere", "elsewhere_platforms",
 ]
+
 
 def connect():
     con = sqlite3.connect(DB_PATH)
     con.row_factory = sqlite3.Row
     return con
+
 
 def init_db():
     with connect() as con:
@@ -49,7 +53,7 @@ def init_db():
                 updated_at TEXT DEFAULT CURRENT_TIMESTAMP
             )
         """)
-        # Neue Spalten für Watchmode ergänzen
+        # Neue Spalten ergänzen (inkl. Migration für bestehende DBs)
         new_columns = {
             "watchmode_id": "INTEGER",
             "title_type": "TEXT",
@@ -57,7 +61,9 @@ def init_db():
             "provider_id": "INTEGER",
             "leaving_type": "TEXT",
             "motn_show_id": "TEXT",
-            "motn_provider_id": "TEXT"
+            "motn_provider_id": "TEXT",
+            "available_elsewhere": "INTEGER DEFAULT 0",
+            "elsewhere_platforms": "TEXT",
         }
 
         existing = {
@@ -74,30 +80,53 @@ def init_db():
 
 def get_films():
     with connect() as con:
-        return pd.read_sql_query("SELECT * FROM films ORDER BY watched ASC, expiry_date IS NULL, expiry_date ASC, imdb_rating DESC", con)
+        return pd.read_sql_query(
+            "SELECT * FROM films ORDER BY watched ASC, expiry_date IS NULL, expiry_date ASC, imdb_rating DESC",
+            con,
+        )
+
 
 def add_film(data):
     payload = {k: data.get(k) for k in COLUMNS}
     payload["leaving_soon"] = int(bool(payload.get("leaving_soon")))
     payload["watched"] = int(bool(payload.get("watched")))
+    payload["available_elsewhere"] = int(bool(payload.get("available_elsewhere")))
     keys = ", ".join(payload.keys())
     placeholders = ", ".join(["?"] * len(payload))
     with connect() as con:
         con.execute(
             f"INSERT INTO films ({keys}) VALUES ({placeholders})",
-            list(payload.values())
+            list(payload.values()),
         )
+
 
 def update_watched(film_id, watched):
     with connect() as con:
         con.execute(
             "UPDATE films SET watched=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-            (int(watched), int(film_id))
+            (int(watched), int(film_id)),
         )
+
+
+def update_available_elsewhere(film_id, value, platforms=None):
+    """Markiert manuell oder automatisch, ob ein Film noch auf anderen Abo-Plattformen läuft."""
+    with connect() as con:
+        con.execute(
+            """
+            UPDATE films
+            SET available_elsewhere = ?,
+                elsewhere_platforms = COALESCE(?, elsewhere_platforms),
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            """,
+            (int(bool(value)), platforms, int(film_id)),
+        )
+
 
 def delete_film(film_id):
     with connect() as con:
         con.execute("DELETE FROM films WHERE id=?", (int(film_id),))
+
 
 def import_csv(file):
     df = pd.read_csv(file)
@@ -111,6 +140,31 @@ def import_csv(file):
         col_sql = ", ".join(cols)
         con.execute(f"INSERT INTO films ({col_sql}) SELECT {col_sql} FROM films_import")
         con.execute("DROP TABLE films_import")
+
+
+def detect_other_platforms(show_data: dict, expiring_provider_id: str, country: str = "de") -> list[str]:
+    """
+    Prüft anhand der MOTN-Daten, ob der Film im selben Land aktuell noch
+    auf anderen Abo-Plattformen (ohne Addons) verfügbar ist.
+    """
+    if not isinstance(show_data, dict):
+        return []
+
+    options = show_data.get("streamingOptions", {}).get(country, [])
+    other_services = set()
+
+    for opt in options:
+        if opt.get("type") != "subscription":
+            continue
+        if opt.get("addon") is not None:
+            continue
+        service_info = opt.get("service") or {}
+        service_id = (service_info.get("id") or "").strip().lower()
+        service_name = (service_info.get("name") or service_id).strip()
+        if service_id and service_id != (expiring_provider_id or "").strip().lower():
+            other_services.add(service_name)
+
+    return sorted(other_services)
 
 
 def save_motn_departures(changes, shows):
@@ -154,6 +208,11 @@ def save_motn_departures(changes, shows):
             platform = provider_names[provider_id]
             year = show.get("releaseYear") or show.get("firstAirYear")
 
+            # Automatische Prüfung auf andere Abo-Plattformen in DE
+            other_platforms = detect_other_platforms(show, provider_id, country="de")
+            avail_elsewhere = 1 if other_platforms else 0
+            elsewhere_text = ", ".join(other_platforms) if other_platforms else None
+
             genres = show.get("genres")
             if isinstance(genres, list):
                 genre = ", ".join(
@@ -191,6 +250,8 @@ def save_motn_departures(changes, shows):
                         title_type = COALESCE(?, title_type),
                         expiry_date = ?,
                         leaving_soon = 1,
+                        available_elsewhere = ?,
+                        elsewhere_platforms = ?,
                         source = COALESCE(source, 'Movie of the Night'),
                         last_checked = CURRENT_DATE,
                         updated_at = CURRENT_TIMESTAMP
@@ -203,6 +264,8 @@ def save_motn_departures(changes, shows):
                         genre,
                         title_type,
                         expiry_date,
+                        avail_elsewhere,
+                        elsewhere_text,
                         existing["id"],
                     ),
                 )
@@ -213,9 +276,10 @@ def save_motn_departures(changes, shows):
                     INSERT INTO films (
                         title, year, platform, country, genre,
                         title_type, leaving_soon, expiry_date,
+                        available_elsewhere, elsewhere_platforms,
                         source, last_checked, motn_show_id, motn_provider_id
                     )
-                    VALUES (?, ?, ?, 'DE', ?, ?, 1, ?, 'Movie of the Night', CURRENT_DATE, ?, ?)
+                    VALUES (?, ?, ?, 'DE', ?, ?, 1, ?, ?, ?, 'Movie of the Night', CURRENT_DATE, ?, ?)
                     """,
                     (
                         title,
@@ -224,6 +288,8 @@ def save_motn_departures(changes, shows):
                         genre,
                         title_type,
                         expiry_date,
+                        avail_elsewhere,
+                        elsewhere_text,
                         show_id,
                         provider_id,
                     ),
@@ -275,8 +341,9 @@ def update_film_metadata(title, metadata):
             runtime,
             rating,
             votes,
-            title
+            title,
         ))
+
 
 def deduplicate_films() -> int:
     """Entfernt echte Dubletten (Titel + Plattform + Jahr) und behält die besten Metadaten."""
@@ -284,7 +351,8 @@ def deduplicate_films() -> int:
         rows = conn.execute(
             """
             SELECT id, title, platform, year, genre, runtime, imdb_rating, imdb_votes,
-                   expiry_date, watched, motn_show_id, motn_provider_id
+                   expiry_date, watched, motn_show_id, motn_provider_id,
+                   available_elsewhere, elsewhere_platforms
             FROM films
             ORDER BY id ASC
             """
@@ -304,7 +372,6 @@ def deduplicate_films() -> int:
             if len(group) <= 1:
                 continue
 
-            # Bevorzuge den Eintrag mit IMDb-Rating, sonst den ersten
             group.sort(key=lambda x: (x["imdb_rating"] is not None, x["runtime"] is not None), reverse=True)
             keep = group[0]
             duplicates = group[1:]
@@ -314,6 +381,8 @@ def deduplicate_films() -> int:
             best_votes = keep["imdb_votes"] if keep["imdb_votes"] is not None else next((d["imdb_votes"] for d in duplicates if d["imdb_votes"] is not None), None)
             best_genre = keep["genre"] or next((d["genre"] for d in duplicates if d["genre"]), "")
             watched = 1 if any(x["watched"] == 1 for x in group) else 0
+            avail_elsewhere = 1 if any(x["available_elsewhere"] == 1 for x in group) else 0
+            elsewhere_platforms = keep["elsewhere_platforms"] or next((d["elsewhere_platforms"] for d in duplicates if d["elsewhere_platforms"]), None)
 
             valid_dates = [x["expiry_date"] for x in group if x["expiry_date"]]
             earliest_expiry = min(valid_dates) if valid_dates else keep["expiry_date"]
@@ -325,10 +394,15 @@ def deduplicate_films() -> int:
                 """
                 UPDATE films
                 SET genre = ?, runtime = ?, imdb_rating = ?, imdb_votes = ?,
-                    expiry_date = ?, watched = ?, motn_show_id = ?, motn_provider_id = ?
+                    expiry_date = ?, watched = ?, available_elsewhere = ?,
+                    elsewhere_platforms = ?, motn_show_id = ?, motn_provider_id = ?
                 WHERE id = ?
                 """,
-                (best_genre, best_runtime, best_rating, best_votes, earliest_expiry, watched, motn_show_id, motn_provider_id, keep["id"]),
+                (
+                    best_genre, best_runtime, best_rating, best_votes,
+                    earliest_expiry, watched, avail_elsewhere, elsewhere_platforms,
+                    motn_show_id, motn_provider_id, keep["id"],
+                ),
             )
 
             dup_ids = [d["id"] for d in duplicates]
@@ -338,6 +412,7 @@ def deduplicate_films() -> int:
 
         conn.commit()
         return deleted
+
 
 def delete_expired_films() -> int:
     """Löscht alle Filme aus der Datenbank, deren Ablaufdatum in der Vergangenheit liegt."""

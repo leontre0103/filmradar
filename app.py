@@ -11,6 +11,7 @@ from database import (
     get_films,
     add_film,
     update_watched,
+    update_available_elsewhere,
     delete_film,
     import_csv,
     update_film_metadata,
@@ -100,6 +101,17 @@ st.markdown(
         background: rgba(56, 189, 248, 0.15);
         color: #38BDF8;
         border: 1px solid rgba(56, 189, 248, 0.35);
+        padding: 0.16rem 0.58rem;
+        border-radius: 999px;
+        font-size: 0.76rem;
+        font-weight: 600;
+        margin-right: 0.35rem;
+    }
+    .elsewhere-pill {
+        display: inline-block;
+        background: rgba(168, 85, 247, 0.18);
+        color: #D8B4FE;
+        border: 1px solid rgba(168, 85, 247, 0.4);
         padding: 0.16rem 0.58rem;
         border-radius: 999px;
         font-size: 0.76rem;
@@ -240,6 +252,7 @@ def reset_filters():
     st.session_state["filter_platform"] = "Alle"
     st.session_state["filter_unwatched"] = True
     st.session_state["filter_leaving"] = False
+    st.session_state["filter_hide_elsewhere"] = True
     st.session_state["filter_days"] = 0
     st.session_state["filter_rating"] = 0.0
     st.session_state["filter_runtime"] = 0
@@ -257,6 +270,11 @@ with st.sidebar:
     platform = st.selectbox("Streamingdienst", platforms, key="filter_platform")
     only_unwatched = st.checkbox("Nur ungesehene Filme", value=True, key="filter_unwatched")
     only_leaving = st.checkbox("Nur Filme mit Abgangs-Hinweis", value=False, key="filter_leaving")
+    hide_elsewhere = st.checkbox(
+        "Woanders verfügbare ausblenden",
+        value=True,
+        key="filter_hide_elsewhere",
+    )
     max_days = st.selectbox(
         "Ablauf-Zeitraum",
         options=[0, 3, 7, 14, 30],
@@ -344,6 +362,11 @@ else:
     today_ts = pd.Timestamp.today().normalize()
     df["days_left"] = (pd.to_datetime(df["expiry_date"], errors="coerce") - today_ts).dt.days
 
+    if "available_elsewhere" not in df.columns:
+        df["available_elsewhere"] = 0
+    if "elsewhere_platforms" not in df.columns:
+        df["elsewhere_platforms"] = None
+
     def calculate_priority_score(dataframe: pd.DataFrame) -> pd.Series:
         r = dataframe["imdb_rating"].fillna(0).clip(0, 10)
         rating_pts = pd.Series(0.0, index=dataframe.index)
@@ -418,6 +441,8 @@ else:
         view = view[view["watched"] == 0]
     if only_leaving:
         view = view[view["leaving_soon"] == 1]
+    if hide_elsewhere:
+        view = view[view["available_elsewhere"].fillna(0) == 0]
     if max_days > 0:
         view = view[view["days_left"].notna() & (view["days_left"] >= 0) & (view["days_left"] <= max_days)]
     view = view[view["imdb_rating"].fillna(0) >= min_rating]
@@ -434,7 +459,7 @@ else:
 
     last_updated = "–"
     if "last_checked" in df.columns and df["last_checked"].dropna().any():
-        last_updated = str(df["last_checked"].dropna().max())
+        last_updated = str(df["last_checked"].dropna().max())[:10]
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Filme in der Datenbank", len(df))
@@ -488,10 +513,12 @@ else:
 
     if view_mode == "📋 Tabelle":
         editor_df = view[[
-            "id", "watched", "title", "year", "platform", "genre",
+            "id", "watched", "available_elsewhere", "elsewhere_platforms",
+            "title", "year", "platform", "genre",
             "runtime", "imdb_rating", "imdb_votes", "expiry_date", "days_left", "leaving_soon"
         ]].copy()
         editor_df["watched"] = editor_df["watched"].astype(bool)
+        editor_df["available_elsewhere"] = editor_df["available_elsewhere"].fillna(0).astype(bool)
         editor_df["leaving_soon"] = editor_df["leaving_soon"].astype(bool)
         editor_df["status"] = editor_df["days_left"].apply(format_urgency_badge)
         editor_df["imdb_link"] = view.apply(build_imdb_url, axis=1)
@@ -500,7 +527,8 @@ else:
         edited = st.data_editor(
             editor_df,
             column_order=[
-                "watched", "status", "title", "year", "platform", "genre",
+                "watched", "available_elsewhere", "elsewhere_platforms",
+                "status", "title", "year", "platform", "genre",
                 "runtime", "imdb_rating", "expiry_date", "imdb_link", "trailer_link", "leaving_soon"
             ],
             column_config={
@@ -508,6 +536,8 @@ else:
                 "days_left": None,
                 "imdb_votes": None,
                 "watched": st.column_config.CheckboxColumn("Gesehen", default=False),
+                "available_elsewhere": st.column_config.CheckboxColumn("Woanders", default=False),
+                "elsewhere_platforms": st.column_config.TextColumn("Alternativen", disabled=True),
                 "status": st.column_config.TextColumn("Dringlichkeit", disabled=True),
                 "title": st.column_config.TextColumn("Film", disabled=True),
                 "year": st.column_config.NumberColumn("Jahr", format="%d", disabled=True),
@@ -526,9 +556,20 @@ else:
         )
 
         changed_rows = edited[edited["watched"] != editor_df["watched"]]
+        changed_elsewhere = edited[edited["available_elsewhere"] != editor_df["available_elsewhere"]]
+        did_update = False
+
         if not changed_rows.empty:
             for _, row in changed_rows.iterrows():
                 update_watched(int(row["id"]), bool(row["watched"]))
+            did_update = True
+
+        if not changed_elsewhere.empty:
+            for _, row in changed_elsewhere.iterrows():
+                update_available_elsewhere(int(row["id"]), bool(row["available_elsewhere"]))
+            did_update = True
+
+        if did_update:
             st.rerun()
 
     else:
@@ -546,10 +587,18 @@ else:
                         exp_txt = row["expiry_date"] if pd.notna(row["expiry_date"]) and str(row["expiry_date"]).strip() else "Kein Datum"
                         status_txt = format_urgency_badge(row["days_left"])
 
+                        is_elsewhere = bool(row.get("available_elsewhere", 0))
+                        else_plats = row.get("elsewhere_platforms")
+                        else_badge = ""
+                        if is_elsewhere:
+                            label_plats = f": {else_plats}" if pd.notna(else_plats) and str(else_plats).strip() else ""
+                            else_badge = f'<span class="elsewhere-pill">🔁 Woanders{label_plats}</span>'
+
                         st.markdown(
                             f"""
                             <span class="rating-pill">{rating_txt}</span>
                             <span class="stream-pill">{plat_txt}</span>
+                            {else_badge}
                             <div class="spotlight-title">{row['title']}{year_txt}</div>
                             <div class="movie-meta">
                                 {status_txt} · ⏳ {exp_txt}<br>
@@ -560,14 +609,20 @@ else:
                             unsafe_allow_html=True,
                         )
 
-                        b1, b2, b3 = st.columns([1.2, 0.9, 0.9])
+                        b1, b2, b3, b4 = st.columns([1.05, 1.05, 0.7, 0.7])
                         is_watched = bool(row["watched"])
                         btn_label = "✅ Gesehen" if is_watched else "👁️ Gesehen"
                         if b1.button(btn_label, key=f"card_watch_{row['id']}", use_container_width=True):
                             update_watched(int(row["id"]), not is_watched)
                             st.rerun()
-                        b2.link_button("IMDb", build_imdb_url(row), use_container_width=True)
-                        b3.link_button("Trailer", build_trailer_url(row), use_container_width=True)
+
+                        else_btn_label = "↩️ Behalten" if is_elsewhere else "🔁 Woanders"
+                        if b2.button(else_btn_label, key=f"card_else_{row['id']}", use_container_width=True):
+                            update_available_elsewhere(int(row["id"]), not is_elsewhere)
+                            st.rerun()
+
+                        b3.link_button("IMDb", build_imdb_url(row), use_container_width=True)
+                        b4.link_button("Trailer", build_trailer_url(row), use_container_width=True)
 
     st.subheader("Prioritäten")
     ranked = view.sort_values("priority_score", ascending=False).head(10)
